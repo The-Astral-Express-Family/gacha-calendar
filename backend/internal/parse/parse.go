@@ -248,6 +248,12 @@ func ExtractVersion(title, body string) VersionInfo {
 	if quoted == nil {
 		quoted = quotedNameAfterVersion.FindStringSubmatch(title)
 	}
+	// Announcement bodies (the replay-video description in particular) carry
+	// the name without a title; accept it only in the tight "版本「name」"
+	// shape so activity names elsewhere in a long article never match.
+	if quoted == nil {
+		quoted = quotedNameAfterVersion.FindStringSubmatch(body)
+	}
 	if quoted != nil && !quotedNoise.MatchString(quoted[1]) {
 		info.VersionName = strings.TrimSpace(quoted[1])
 	}
@@ -674,13 +680,15 @@ type Announcement struct {
 }
 
 type announcementFacts struct {
-	Version   string
-	Update    *NextUpdateAnnouncement
-	PreviewAt time.Time
+	Version     string
+	VersionName string
+	Update      *NextUpdateAnnouncement
+	PreviewAt   time.Time
 }
 
 func parseAnnouncement(text string, published time.Time, game games.Game) announcementFacts {
-	facts := announcementFacts{Version: ExtractVersion("", text).Version}
+	info := ExtractVersion("", text)
+	facts := announcementFacts{Version: info.Version, VersionName: info.VersionName}
 	facts.Update = ExtractNextUpdateAnnouncement(text, published, game)
 	if at, ok := ExtractPreviewAt(text, published, game); ok {
 		facts.PreviewAt = at
@@ -767,6 +775,7 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 
 	type candidate struct {
 		version      string
+		versionName  string // name carried by the announcement that dated it
 		updateStart  time.Time
 		confidence   string
 		evidence     string
@@ -790,6 +799,7 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 			// A phase update belongs to the current version — the number is
 			// not bumped and no preview is invented for it.
 			version:      version,
+			versionName:  versionName,
 			updateStart:  current.PhaseUpdate,
 			confidence:   "inferred",
 			evidence:     "公告中的阶段内容更新时间",
@@ -815,6 +825,7 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 			}
 			chosen = &candidate{
 				version:     v,
+				versionName: parsed.VersionName,
 				updateStart: parsed.Update.At,
 				confidence:  "official",
 				evidence:    "官方更新公告",
@@ -845,7 +856,6 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 		}
 		baseStart = chosen.updateStart
 		version = chosen.version
-		versionName = ""
 		weekday := EffectiveUpdateWeekday(baseStart, cadence)
 		chosen = &candidate{
 			version:     games.BumpVersion(version),
@@ -853,6 +863,12 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 			confidence:  "inferred",
 			evidence:    fmt.Sprintf("%d 天版本节奏", EffectiveCycleDays(game, cadence)),
 		}
+	}
+
+	// The current version's name never belongs to its successor: a bumped
+	// version carries no name until its own announcement provides one.
+	if chosen.version != version {
+		versionName = chosen.versionName
 	}
 
 	updateStart := chosen.updateStart
@@ -884,15 +900,25 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 			continue
 		}
 		// Sanity window: the stream must sit within the month before the
-		// update it belongs to, and not deep in the past.
+		// update it belongs to, and not deep in the past. An explicitly
+		// dated official stream is a fact, though — it keeps winning for its
+		// version even after it happened (官方公布的时间是事实), bounded by
+		// the sticky-announcement replay window.
+		floor := now.Add(-2 * day)
+		if _, explicit := ExtractExplicitPreviewAt(item.Text, item.Pubdate); explicit {
+			floor = now.Add(-35 * day)
+		}
 		if !parsed.PreviewAt.Before(updateStart) {
 			continue
 		}
-		if !parsed.PreviewAt.After(now.Add(-2 * day)) {
+		if !parsed.PreviewAt.After(floor) {
 			continue
 		}
 		if lead, ok := dayDiff(parsed.PreviewAt, updateStart); !ok || lead > 28 {
 			continue
+		}
+		if parsed.VersionName != "" && versionName == "" {
+			versionName = parsed.VersionName
 		}
 		previewStart = parsed.PreviewAt
 		if explicit, ok := ExtractExplicitPreviewAt(item.Text, item.Pubdate); ok && explicit.Equal(previewStart) {

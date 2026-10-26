@@ -585,6 +585,44 @@ func (c *Client) SearchVideos(ctx context.Context, keyword string) ([]Archive, e
 	return out, nil
 }
 
+// VideoView is the public video card. The preview replay's description is
+// the earliest place HoYo states the next version's launch date ("将于2026
+// 年11月4日上线"), so the collector reads it for official update facts.
+type VideoView struct {
+	BVID    string
+	Title   string
+	Desc    string
+	Pubdate int64
+	OwnerID string
+}
+
+// VideoView reads one video's title/description via the public view API.
+// It answers without login (every embed uses it) and carries no risk-control
+// wall of its own.
+func (c *Client) VideoView(ctx context.Context, bvid string) (VideoView, error) {
+	data, err := c.get(ctx, "/x/web-interface/view?bvid="+url.QueryEscape(bvid),
+		2500*time.Millisecond, 2, VideoURL(bvid))
+	if err != nil {
+		return VideoView{}, err
+	}
+	var payload struct {
+		BVID    string `json:"bvid"`
+		Title   string `json:"title"`
+		Desc    string `json:"desc"`
+		Pubdate int64  `json:"pubdate"`
+		Owner   struct {
+			Mid int64 `json:"mid"`
+		} `json:"owner"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return VideoView{}, err
+	}
+	return VideoView{
+		BVID: payload.BVID, Title: StripHTML(payload.Title), Desc: payload.Desc,
+		Pubdate: payload.Pubdate, OwnerID: strconv.FormatInt(payload.Owner.Mid, 10),
+	}, nil
+}
+
 // Dynamic is one official dynamic post.
 type Dynamic struct {
 	ID       string

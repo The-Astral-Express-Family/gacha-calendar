@@ -552,3 +552,55 @@ func TestHi3NoFabricatedPreview(t *testing.T) {
 	}
 	assertISO(t, "previewStart", plan.PreviewStart.Format(time.RFC3339), "2026-11-13T19:00:00+08:00")
 }
+
+// The official replay video's description is the earliest place HoYo states
+// the next version's launch date. Live capture of BV14Enb6LEBX (published
+// 2026-10-23 20:50): the launch date must parse as an official update, the
+// redemption-code expiry inside the same text must not.
+func TestGenshinVideoDescOfficialUpdate(t *testing.T) {
+	desc := "《原神》7.2版本「坏灭肇始之时」将于2026年11月4日上线。\n" +
+		"感谢各位旅行者的支持与陪伴，我们将为大家带来更多7.2版本的最新消息~\n\n" +
+		"本次兑换码将于2026年10月26日12:00:00失效，记得尽快兑换哦~\n\n" +
+		"《原神》bilibili服下载地址： https://www.biligame.com/detail/?id=103496"
+	current := ParseArticle("7.1版本更新说明",
+		"〓更新时间〓\n2026/09/23 06:00", utcMoment(t, "2026-09-21T04:00:00Z"), game(games.Genshin))
+	plan := PlanNext(game(games.Genshin), &current, utcMoment(t, "2026-10-27T04:00:00Z"), nil,
+		[]Announcement{{Text: desc, Pubdate: utcMoment(t, "2026-10-23T12:50:00Z")}}, nil)
+	if plan == nil {
+		t.Fatal("plan is nil")
+	}
+	assertISO(t, "version", plan.Version, "7.2")
+	assertISO(t, "versionName", plan.VersionName, "坏灭肇始之时")
+	assertISO(t, "updateStart", plan.UpdateStart.Format(time.RFC3339), "2026-11-04T06:00:00+08:00")
+	assertISO(t, "updateConfidence", plan.UpdateConfidence, "official")
+	assertISO(t, "updateEvidence", plan.UpdateEvidence, "官方更新公告")
+}
+
+// An explicitly dated official stream is a fact: after the stream happened
+// the teaser still wins for its version — the freshness guard would
+// otherwise hand the slot to the video-rule 19:30 guess.
+func TestOfficialPreviewKeptAfterStream(t *testing.T) {
+	current := ParseArticle("7.1版本更新说明",
+		"〓更新时间〓\n2026/09/23 06:00", utcMoment(t, "2026-09-21T04:00:00Z"), game(games.Genshin))
+	teaser := Announcement{
+		Text:    "《原神》7.2版本前瞻特别节目将于10月23日晚20:00开启！",
+		Pubdate: utcMoment(t, "2026-10-21T04:00:30Z"),
+	}
+	plan := PlanNext(game(games.Genshin), &current, utcMoment(t, "2026-10-27T04:00:00Z"), nil,
+		[]Announcement{teaser}, nil)
+	assertISO(t, "updateStart", plan.UpdateStart.Format(time.RFC3339), "2026-11-04T06:00:00+08:00")
+	assertISO(t, "previewStart", plan.PreviewStart.Format(time.RFC3339), "2026-10-23T20:00:00+08:00")
+	assertISO(t, "previewConfidence", plan.PreviewConfidence, "official")
+}
+
+// A bumped version never inherits the current version's name (7.2 must not
+// display 7.1's 往冥府的安魂歌).
+func TestBumpedVersionNameNotInherited(t *testing.T) {
+	published := utcMoment(t, "2026-09-21T04:00:00Z")
+	current := ParseArticle("「往冥府的安魂歌」7.1版本更新说明",
+		"〓更新时间〓\n2026/09/23 06:00", published, game(games.Genshin))
+	assertISO(t, "current versionName", current.VersionName, "往冥府的安魂歌")
+	plan := PlanNext(game(games.Genshin), &current, utcMoment(t, "2026-10-20T16:00:00Z"), nil, nil, nil)
+	assertISO(t, "version", plan.Version, "7.2")
+	assertISO(t, "versionName", plan.VersionName, "")
+}

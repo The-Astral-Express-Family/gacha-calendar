@@ -775,23 +775,33 @@ func hasPreviewFact(text string) bool {
 func (c *Collector) storedAnnouncements(game games.Game, now time.Time) []parse.Announcement {
 	var posts []model.Post
 	if err := c.db.Where("game_id = ? AND (is_teaser = ? OR source_type IN ?) AND publish_time > ?",
-		string(game.ID), true, []string{"dynamic", "live", "official"}, now.Add(-35*day)).
+		string(game.ID), true, []string{"dynamic", "live", "official", "video"}, now.Add(-35*day)).
 		Order("publish_time DESC").Limit(60).Find(&posts).Error; err != nil {
 		return nil
 	}
 	out := make([]parse.Announcement, 0, len(posts))
 	for _, post := range posts {
 		// Vendor posts carry the version name in the title and the dates in
-		// the brief — the planner needs both in one text.
+		// the brief — the planner needs both in one text. Video posts are the
+		// exception: only the description is parsed. The title ("…前瞻特别
+		// 节目") would put stream wording inside the update-date context and
+		// make the parser reject the launch date stated right below it.
 		text := post.Summary
-		if post.Title != "" && post.Title != post.Summary {
+		if post.SourceType != "video" && post.Title != "" && post.Title != post.Summary {
 			if text == "" {
 				text = post.Title
 			} else {
 				text = post.Title + "\n" + post.Summary
 			}
 		}
-		if text == "" || isDynamicNoise(text) {
+		if text == "" {
+			continue
+		}
+		// The lottery/repost noise filter guards the dynamics feed, where
+		// filler dominates. The other sources are pre-curated by their own
+		// admission rules — and a replay description legitimately mentions
+		// 兑换码 next to the launch date it announces.
+		if post.SourceType == "dynamic" && isDynamicNoise(text) {
 			continue
 		}
 		out = append(out, parse.Announcement{Text: text, Pubdate: post.PublishTime, URL: post.URL})
@@ -1109,13 +1119,32 @@ func (c *Collector) collectVideosAndDynamics(ctx context.Context, game games.Gam
 		videos = append(videos, parse.Video{
 			BVID: row.BVID, Title: row.Title, Pubdate: time.Unix(row.Pubdate, 0).UTC(),
 		})
-		if err := c.upsertPost(&model.Post{
+		post := &model.Post{
 			GameID: string(game.ID), SourceType: "video", ExternalID: row.BVID,
 			URL: bili.VideoURL(row.BVID), Title: row.Title, Author: game.Name,
 			PublishTime: time.Unix(row.Pubdate, 0).UTC(), FetchedAt: now,
 			CoverURL: row.Pic,
-		}); err != nil {
+		}
+		if err := c.upsertPost(post); err != nil {
 			errs = append(errs, "视频入库："+err.Error())
+		} else if post.ID != 0 && post.Content == "" {
+			// The replay's description is the earliest place a publisher
+			// states the next version's launch date ("将于11月4日上线").
+			// Fetch it once; a failed read retries on a later cycle because
+			// the stored content stays empty.
+			view, viewErr := c.bili.VideoView(ctx, row.BVID)
+			if viewErr != nil {
+				if ctx.Err() == nil {
+					c.log.Info("gacha: "+game.Name+" video description unavailable",
+						"bvid", row.BVID, "error", viewErr.Error())
+				}
+			} else if view.Desc != "" {
+				post.Summary = view.Desc
+				post.Content = view.Desc
+				if err := c.db.Save(post).Error; err != nil {
+					errs = append(errs, "视频简介入库："+err.Error())
+				}
+			}
 		}
 	}
 
@@ -1125,6 +1154,10 @@ func (c *Collector) collectVideosAndDynamics(ctx context.Context, game games.Gam
 	dynamics, dynErr := c.bili.Dynamics(ctx, game.Mid)
 	if dynErr != nil {
 		c.log.Info("gacha: "+game.Name+" dynamics unavailable", "error", dynErr.Error())
+	} else if len(dynamics) == 0 {
+		// The feed also fails silently under risk control: 200 with zero
+		// items. Worth telling apart from "the account posted nothing".
+		c.log.Info("gacha: " + game.Name + " dynamics feed returned no items")
 	}
 	cutoff := now.Add(-35 * day)
 	for _, dyn := range dynamics {
@@ -1279,8 +1312,8 @@ func (c *Collector) refreshGameCover(ctx context.Context, id games.GameID) {
 }
 
 // carryOfficialPreview keeps an explicitly announced preview time across
-// feed outages: an official (or agent-confirmed) time for the upcoming
-// version is never downgraded back to arithmetic rules within its window.
+// feed outages: an official (or agent-confirmed) time for the planned
+// version is never downgraded back to arithmetic rules.
 func (c *Collector) carryOfficialPreview(id games.GameID, plan *parse.Plan, now time.Time) *parse.Plan {
 	var prior model.Prediction
 	err := c.db.Where("game_id = ? AND active = ?", string(id), true).First(&prior).Error
@@ -1293,12 +1326,16 @@ func (c *Collector) carryOfficialPreview(id games.GameID, plan *parse.Plan, now 
 	if prior.PreviewStart == nil || prior.PreviewEnd == nil {
 		return plan
 	}
-	// Keep it until a few days after the stream; afterwards the replay video
-	// and the next version's notice take over.
-	if now.After(prior.PreviewEnd.Add(3 * day)) {
+	// The carried time belongs to its version: once the plan rolls past that
+	// version (the update happened, the next notice arrived) the old stream
+	// is history and the fresh evidence takes over.
+	if plan != nil && plan.Version != prior.Version && plan.Version != "" && prior.Version != "" {
 		return plan
 	}
-	if plan != nil && plan.Version != prior.Version && plan.Version != "" && prior.Version != "" {
+	// 官方公布的时间是事实：within the sticky-announcement window it survives
+	// even after the stream has happened — a rule-derived 19:30 must never
+	// rewrite an official 20:00 of the very same event.
+	if prior.PreviewStart.Before(now.Add(-35 * day)) {
 		return plan
 	}
 	if plan != nil && (plan.PreviewConfidence == "official" || plan.PreviewConfidence == "agent") {
