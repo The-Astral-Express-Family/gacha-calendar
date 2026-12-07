@@ -180,17 +180,18 @@ func TestStoredAnnouncementsVideoDescOnly(t *testing.T) {
 func TestCarryOfficialPreviewSameVersion(t *testing.T) {
 	db := testDB(t)
 	c := testCollector(db)
-	start := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC) // 20:00 CST
+	updateAt := time.Date(2026, 11, 3, 22, 0, 0, 0, time.UTC) // 2026-11-04 06:00 CST
+	start := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)   // 20:00 CST
 	end := start.Add(90 * time.Minute)
-	prior := model.Prediction{GameID: "genshin", Version: "7.2", Active: true,
-		PreviewStart: &start, PreviewEnd: &end,
+	prior := model.Prediction{GameID: "genshin", Active: true,
+		UpdateStart: &updateAt, PreviewStart: &start, PreviewEnd: &end,
 		PreviewConfidence: "official", PreviewEvidence: "官方前瞻公告（明确日期与时间）"}
 	if err := db.Create(&prior).Error; err != nil {
 		t.Fatalf("create prior: %v", err)
 	}
 	now := time.Date(2026, 10, 27, 4, 0, 0, 0, time.UTC) // 4 days after the stream
 
-	plan := &parse.Plan{Version: "7.2", PreviewStart: start.Add(-30 * time.Minute),
+	plan := &parse.Plan{UpdateStart: updateAt, PreviewStart: start.Add(-30 * time.Minute),
 		PreviewConfidence: "inferred", PreviewEvidence: "更新时间前两周的周五 19:30"}
 	out := c.carryOfficialPreview(games.Genshin, plan, now)
 	if out.PreviewConfidence != "official" || !out.PreviewStart.Equal(start) {
@@ -198,8 +199,37 @@ func TestCarryOfficialPreviewSameVersion(t *testing.T) {
 			out.PreviewConfidence, out.PreviewStart, start)
 	}
 
-	rolled := &parse.Plan{Version: "7.3", PreviewConfidence: "inferred"}
+	rolled := &parse.Plan{UpdateStart: updateAt.Add(42 * day), PreviewConfidence: "inferred"}
 	if out := c.carryOfficialPreview(games.Genshin, rolled, now); out != rolled {
-		t.Errorf("version roll kept carried preview: %+v", out)
+		t.Errorf("cycle roll kept carried preview: %+v", out)
+	}
+}
+
+func TestCarryOfficialPreviewByTimeAcrossVersionJump(t *testing.T) {
+	db := testDB(t)
+	c := testCollector(db)
+	updateAt := time.Date(2026, 12, 22, 20, 0, 0, 0, time.UTC) // 2026-12-23 04:00 CST
+	start := time.Date(2026, 12, 11, 11, 0, 0, 0, time.UTC)    // 2026-12-11 19:00 CST
+	end := start.Add(90 * time.Minute)
+	prior := model.Prediction{GameID: "wuwa", Version: "4.0", Active: true,
+		UpdateStart: &updateAt, PreviewStart: &start, PreviewEnd: &end,
+		PreviewConfidence: "official", PreviewEvidence: "官方前瞻公告（明确日期与时间）"}
+	if err := db.Create(&prior).Error; err != nil {
+		t.Fatalf("create prior: %v", err)
+	}
+	now := time.Date(2026, 12, 12, 4, 0, 0, 0, time.UTC)
+
+	// Same update cycle even though version label differs (3.8 vs 4.0): carry!
+	sameCycle := &parse.Plan{Version: "3.8", UpdateStart: updateAt,
+		PreviewStart: start.Add(30 * time.Minute), PreviewConfidence: "inferred"}
+	out := c.carryOfficialPreview(games.WuWa, sameCycle, now)
+	if out.PreviewConfidence != "official" || !out.PreviewStart.Equal(start) {
+		t.Errorf("same cycle dropped carried preview: %+v", out)
+	}
+
+	// Rolled to next cycle (+42d): stop carrying!
+	nextCycle := &parse.Plan{Version: "4.1", UpdateStart: updateAt.Add(42 * day), PreviewConfidence: "inferred"}
+	if out := c.carryOfficialPreview(games.WuWa, nextCycle, now); out != nextCycle {
+		t.Errorf("next cycle kept carried preview: %+v", out)
 	}
 }

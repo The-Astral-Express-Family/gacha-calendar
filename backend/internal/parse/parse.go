@@ -221,7 +221,6 @@ func labelledDate(text, label string, published time.Time) (time.Time, bool) {
 	return CSTISO(resolved, month, dayOfMonth, hour, minute)
 }
 
-var versionWithWord = regexp.MustCompile(`(\d+\.\d+)\s*版本`)
 var quotedName = regexp.MustCompile(`[「『]([^」』]{1,40})[」』]`)
 var quotedNameAfterVersion = regexp.MustCompile(`版本[「『]([^」』]{1,40})[」』]`)
 var quotedNoise = regexp.MustCompile(`版本|更新|公告|说明|预告|通讯`)
@@ -231,18 +230,12 @@ type VersionInfo struct {
 	VersionName string
 }
 
-// ExtractVersion pulls the numeric label (e.g. "4.6") plus the quoted version
-// name from the title (falling back to the body opening).
+// ExtractVersion pulls the quoted version name from the title (falling back to
+// the body opening). Numeric version labels are intentionally ignored.
 func ExtractVersion(title, body string) VersionInfo {
 	info := VersionInfo{}
 	if len(body) > 800 {
 		body = body[:800]
-	}
-	for _, source := range []string{title, body} {
-		if m := versionWithWord.FindStringSubmatch(source); m != nil {
-			info.Version = m[1]
-			break
-		}
 	}
 	quoted := quotedName.FindStringSubmatch(title)
 	if quoted == nil {
@@ -483,16 +476,12 @@ type NextUpdateAnnouncement struct {
 }
 
 func ExtractNextUpdateAnnouncement(text string, published time.Time, game games.Game) *NextUpdateAnnouncement {
-	version := ""
-	if m := versionWithWord.FindStringSubmatch(text); m != nil {
-		version = m[1]
-	}
 	for _, item := range DateTimes(text, published) {
 		around := contextOf(text, item.Index, len(item.Text), 70)
 		// "前瞻特别节目将于10月23日晚20:00开启" is a stream teaser, not a
 		// maintenance date — the loose 开启/更新 verbs must not claim it.
 		if nextUpdateNear.MatchString(around) && !nextUpdateNoise.MatchString(around) {
-			return &NextUpdateAnnouncement{Version: version, At: item.At}
+			return &NextUpdateAnnouncement{At: item.At}
 		}
 	}
 	// Date-only announcements ("将于11月11日更新") use the usual opening hour.
@@ -525,7 +514,7 @@ func ExtractNextUpdateAnnouncement(text string, published time.Time, game games.
 		if !valid {
 			return nil
 		}
-		return &NextUpdateAnnouncement{Version: version, At: at}
+		return &NextUpdateAnnouncement{At: at}
 	}
 	return nil
 }
@@ -560,18 +549,6 @@ type Video struct {
 	BVID    string
 	Title   string
 	Pubdate time.Time
-}
-
-var looseVersion = regexp.MustCompile(`(\d+\.\d+)`)
-
-func videoVersion(video Video, game games.Game) string {
-	if m := versionWithWord.FindStringSubmatch(video.Title); m != nil {
-		return m[1]
-	}
-	if m := looseVersion.FindStringSubmatch(video.Title); m != nil {
-		return m[1]
-	}
-	return ""
 }
 
 // PreviewFromVideo maps an official preview video publication to the live
@@ -769,12 +746,10 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 	if current == nil {
 		return nil
 	}
-	version := current.Version
 	versionName := current.VersionName
 	baseStart := current.UpdateStart
 
 	type candidate struct {
-		version      string
 		versionName  string // name carried by the announcement that dated it
 		updateStart  time.Time
 		confidence   string
@@ -783,10 +758,10 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 		suppressLive bool // phase update: no preview stream to predict
 	}
 	var chosen *candidate
+	var updateAnnPubdate time.Time
 
 	if !current.VersionEnd.IsZero() {
 		chosen = &candidate{
-			version:     games.BumpVersion(version),
 			updateStart: current.VersionEnd,
 			confidence:  "official",
 			evidence:    "版本结束时间",
@@ -796,9 +771,7 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 	if chosen == nil && !current.PhaseUpdate.IsZero() &&
 		current.PhaseUpdate.After(now.Add(-2*day)) {
 		chosen = &candidate{
-			// A phase update belongs to the current version — the number is
-			// not bumped and no preview is invented for it.
-			version:      version,
+			// A phase update belongs to the current version — no preview is invented for it.
 			versionName:  versionName,
 			updateStart:  current.PhaseUpdate,
 			confidence:   "inferred",
@@ -819,17 +792,13 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 			if !baseStart.IsZero() && !parsed.Update.At.After(baseStart) {
 				continue
 			}
-			v := parsed.Update.Version
-			if v == "" {
-				v = games.BumpVersion(version)
-			}
 			chosen = &candidate{
-				version:     v,
 				versionName: parsed.VersionName,
 				updateStart: parsed.Update.At,
 				confidence:  "official",
 				evidence:    "官方更新公告",
 			}
+			updateAnnPubdate = item.Pubdate
 			break
 		}
 	}
@@ -837,7 +806,6 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 	if chosen == nil && !baseStart.IsZero() {
 		weekday := EffectiveUpdateWeekday(baseStart, cadence)
 		chosen = &candidate{
-			version:     games.BumpVersion(version),
 			updateStart: AlignToWeekday(addDays(baseStart, EffectiveCycleDays(game, cadence)), weekday),
 			confidence:  "inferred",
 			evidence:    fmt.Sprintf("%d 天版本节奏", EffectiveCycleDays(game, cadence)),
@@ -849,25 +817,27 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 	}
 
 	// A version whose maintenance already ended is history: roll forward.
+	unrolledStart := chosen.updateStart
+	rolled := false
 	for guard := 0; guard < 16; guard++ {
 		end := DefaultUpdateEnd(chosen.updateStart, game)
 		if chosen.updateStart.After(now) || !now.After(end) {
 			break
 		}
+		rolled = true
 		baseStart = chosen.updateStart
-		version = chosen.version
 		weekday := EffectiveUpdateWeekday(baseStart, cadence)
 		chosen = &candidate{
-			version:     games.BumpVersion(version),
 			updateStart: AlignToWeekday(addDays(baseStart, EffectiveCycleDays(game, cadence)), weekday),
 			confidence:  "inferred",
 			evidence:    fmt.Sprintf("%d 天版本节奏", EffectiveCycleDays(game, cadence)),
 		}
 	}
 
-	// The current version's name never belongs to its successor: a bumped
-	// version carries no name until its own announcement provides one.
-	if chosen.version != version {
+	// The current version's name never belongs to its successor: even when
+	// version numbers are absent, a non-phase plan carries no name until its
+	// own announcement provides one.
+	if !chosen.isPhase {
 		versionName = chosen.versionName
 	}
 
@@ -889,38 +859,43 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 	var previewStart, previewEnd time.Time
 	previewConfidence := ""
 	previewEvidence := ""
+	fromAnnouncement := false
 
 	for _, item := range announcements {
 		parsed := parseAnnouncement(item.Text, item.Pubdate, game)
 		if parsed.PreviewAt.IsZero() {
 			continue
 		}
-		if m := versionWithWord.FindStringSubmatch(item.Text); m != nil &&
-			chosen.version != "" && m[1] != chosen.version {
+		// Match purely by time window rather than version numbers (covers
+		// major-version jumps like 3.7→4.0 and unnumbered titles):
+		//  - must belong to this cycle (after current.UpdateStart) and pass
+		//    freshness (explicit dates survive 35 days as sticky facts)
+		//  - within 14 days before updateStart, OR after updateStart when the
+		//    version update is delayed and no newer announcement updated it.
+		if !current.UpdateStart.IsZero() && !parsed.PreviewAt.After(current.UpdateStart) {
 			continue
 		}
-		// Sanity window: the stream must sit within the month before the
-		// update it belongs to, and not deep in the past. An explicitly
-		// dated official stream is a fact, though — it keeps winning for its
-		// version even after it happened (官方公布的时间是事实), bounded by
-		// the sticky-announcement replay window.
 		floor := now.Add(-2 * day)
 		if _, explicit := ExtractExplicitPreviewAt(item.Text, item.Pubdate); explicit {
 			floor = now.Add(-35 * day)
 		}
-		if !parsed.PreviewAt.Before(updateStart) {
-			continue
-		}
 		if !parsed.PreviewAt.After(floor) {
 			continue
 		}
-		if lead, ok := dayDiff(parsed.PreviewAt, updateStart); !ok || lead > 28 {
+		if parsed.PreviewAt.Before(updateStart) {
+			lead, ok := dayDiff(parsed.PreviewAt, updateStart)
+			delayedActive := rolled && !parsed.PreviewAt.Before(unrolledStart) && parsed.PreviewAt.After(now.Add(-2*day))
+			if (!ok || lead > 14) && !delayedActive {
+				continue
+			}
+		} else if chosen.confidence == "official" && !updateAnnPubdate.IsZero() && item.Pubdate.Before(updateAnnPubdate) {
 			continue
 		}
 		if parsed.VersionName != "" && versionName == "" {
 			versionName = parsed.VersionName
 		}
 		previewStart = parsed.PreviewAt
+		fromAnnouncement = true
 		if explicit, ok := ExtractExplicitPreviewAt(item.Text, item.Pubdate); ok && explicit.Equal(previewStart) {
 			previewConfidence = "official"
 			previewEvidence = "官方前瞻公告（明确日期与时间）"
@@ -937,10 +912,6 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 			if !IsPreviewTitle(video.Title) {
 				continue
 			}
-			v := videoVersion(video, game)
-			if chosen.version != "" && v != "" && v != chosen.version {
-				continue
-			}
 			matching = append(matching, video)
 		}
 		// newest first
@@ -955,14 +926,16 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 			video := matching[0]
 			if at, ok := PreviewFromVideo(video, game, updateStart); ok &&
 				at.Before(updateStart) && at.After(now.Add(-2*day)) {
-				previewStart = at
-				explicit, hasExplicit := ExtractExplicitPreviewAt(video.Title, video.Pubdate)
-				if hasExplicit && explicit.Equal(previewStart) {
-					previewConfidence = "official"
-					previewEvidence = strings.TrimSpace("官方视频标题明确时间 " + video.BVID)
-				} else {
-					previewConfidence = "inferred"
-					previewEvidence = strings.TrimSpace("官方视频发布日期回推（非确认时间） " + video.BVID)
+				if lead, ok := dayDiff(at, updateStart); ok && lead <= 14 {
+					previewStart = at
+					explicit, hasExplicit := ExtractExplicitPreviewAt(video.Title, video.Pubdate)
+					if hasExplicit && explicit.Equal(previewStart) {
+						previewConfidence = "official"
+						previewEvidence = strings.TrimSpace("官方视频标题明确时间 " + video.BVID)
+					} else {
+						previewConfidence = "inferred"
+						previewEvidence = strings.TrimSpace("官方视频发布日期回推（非确认时间） " + video.BVID)
+					}
 				}
 			}
 		}
@@ -988,7 +961,7 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 		}
 	}
 
-	if !previewStart.IsZero() && !previewStart.Before(updateStart) {
+	if !fromAnnouncement && !previewStart.IsZero() && !previewStart.Before(updateStart) {
 		if fabricatePreview {
 			if at, ok := PreviewByRule(updateStart, game); ok {
 				previewStart = at
@@ -1027,7 +1000,6 @@ func PlanNext(game games.Game, current *ArticleFacts, now time.Time,
 	}
 
 	return &Plan{
-		Version:           chosen.version,
 		VersionName:       versionName,
 		UpdateStart:       updateStart,
 		UpdateEnd:         updateEnd,

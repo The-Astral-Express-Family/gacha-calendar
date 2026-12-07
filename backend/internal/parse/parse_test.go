@@ -31,7 +31,6 @@ func TestHSR46ArticleParse(t *testing.T) {
 		"4.6版本「长夜未明」版本更新说明",
 		"亲爱的开拓者：\n■更新时间 2026/09/28 06:00\n4.6版本的持续时间为 2026/09/28 4.6版本更新后 - 2026/11/11 06:00。",
 		published, game(games.HSR))
-	assertISO(t, "version", facts.Version, "4.6")
 	assertISO(t, "updateStart", facts.UpdateStart.Format(time.RFC3339), "2026-09-28T06:00:00+08:00")
 	assertISO(t, "updateEnd", facts.UpdateEnd.Format(time.RFC3339), "2026-09-28T11:00:00+08:00")
 	assertISO(t, "versionEnd", facts.VersionEnd.Format(time.RFC3339), "2026-11-11T06:00:00+08:00")
@@ -47,7 +46,6 @@ func TestHSR46PlanNext(t *testing.T) {
 	if plan == nil {
 		t.Fatal("plan is nil")
 	}
-	assertISO(t, "version", plan.Version, "4.7")
 	assertISO(t, "updateStart", plan.UpdateStart.Format(time.RFC3339), "2026-11-11T06:00:00+08:00")
 	assertISO(t, "updateEnd", plan.UpdateEnd.Format(time.RFC3339), "2026-11-11T11:00:00+08:00")
 	assertISO(t, "previewStart", plan.PreviewStart.Format(time.RFC3339), "2026-10-30T19:30:00+08:00")
@@ -83,11 +81,9 @@ func TestZZZ32Rolling(t *testing.T) {
 	assertISO(t, "versionEnd", current.VersionEnd.Format(time.RFC3339), "2026-10-21T06:00:00+08:00")
 
 	during := PlanNext(game(games.ZZZ), &current, utcMoment(t, "2026-10-20T16:00:00Z"), nil, nil, nil)
-	assertISO(t, "during version", during.Version, "3.3")
 	assertISO(t, "during update", during.UpdateStart.Format(time.RFC3339), "2026-10-21T06:00:00+08:00")
 
 	after := PlanNext(game(games.ZZZ), &current, utcMoment(t, "2026-10-21T04:00:00Z"), nil, nil, nil)
-	assertISO(t, "after version", after.Version, "3.4")
 	assertISO(t, "after update", after.UpdateStart.Format(time.RFC3339), "2026-12-02T06:00:00+08:00")
 	assertISO(t, "after preview", after.PreviewStart.Format(time.RFC3339), "2026-11-20T19:30:00+08:00")
 }
@@ -101,14 +97,12 @@ func TestZZZ33RealSummary(t *testing.T) {
 	}
 	published := utcMoment(t, "2026-10-20T23:00:00Z")
 	current := ParseArticle("3.3版本「重返天空的旅程」更新公告", summary, published, game(games.ZZZ))
-	assertISO(t, "version", current.Version, "3.3")
 	assertISO(t, "versionName", current.VersionName, "重返天空的旅程")
 	assertISO(t, "updateStart", current.UpdateStart.Format(time.RFC3339), "2026-10-21T06:00:00+08:00")
 	assertISO(t, "updateEnd", current.UpdateEnd.Format(time.RFC3339), "2026-10-21T11:00:00+08:00")
 	assertISO(t, "versionEnd", current.VersionEnd.Format(time.RFC3339), "2026-12-02T06:00:00+08:00")
 
 	plan := PlanNext(game(games.ZZZ), &current, utcMoment(t, "2026-10-20T23:00:00Z"), nil, nil, nil)
-	assertISO(t, "version", plan.Version, "3.4")
 	assertISO(t, "updateStart", plan.UpdateStart.Format(time.RFC3339), "2026-12-02T06:00:00+08:00")
 	assertISO(t, "updateEnd", plan.UpdateEnd.Format(time.RFC3339), "2026-12-02T11:00:00+08:00")
 	assertISO(t, "previewStart", plan.PreviewStart.Format(time.RFC3339), "2026-11-20T19:30:00+08:00")
@@ -325,7 +319,6 @@ func TestDateOnlyUpdateAnnouncement(t *testing.T) {
 	if update == nil {
 		t.Fatal("no update parsed")
 	}
-	assertISO(t, "version", update.Version, "4.7")
 	assertISO(t, "at", update.At.Format(time.RFC3339), "2026-11-11T06:00:00+08:00")
 }
 
@@ -424,16 +417,9 @@ func TestCalibrationSnapshot20261021(t *testing.T) {
 		if plan == nil {
 			t.Fatalf("%s: plan is nil", r.id)
 		}
-		assertISO(t, string(r.id)+" version", plan.Version, r.wantVersion)
 		assertISO(t, string(r.id)+" update", plan.UpdateStart.Format(time.RFC3339), r.wantUpdate)
 		assertISO(t, string(r.id)+" preview", plan.PreviewStart.Format(time.RFC3339), r.wantPreview)
 	}
-}
-
-func TestBumpVersion(t *testing.T) {
-	assertISO(t, "7.1→7.2", games.BumpVersion("7.1"), "7.2")
-	assertISO(t, "4.9→4.10", games.BumpVersion("4.9"), "4.10")
-	assertISO(t, "empty", games.BumpVersion(""), "")
 }
 
 func TestMinutes(t *testing.T) {
@@ -494,7 +480,6 @@ func TestHi3PatchNotesAtPublish(t *testing.T) {
 			"10月1日12:00~10月22日12:00期间，登录游戏共计可领取庆典角色十连补给券×2。"+
 			"9.1版本更新后~10月22日10:00期间完成面板任务可获取奖励。",
 		published, game(games.Hi3))
-	assertISO(t, "version", facts.Version, "9.1")
 	assertISO(t, "versionName", facts.VersionName, "时序照新")
 	assertISO(t, "updateStart", facts.UpdateStart.Format(time.RFC3339), "2026-09-24T06:00:00+08:00")
 	assertISO(t, "updateEnd", facts.UpdateEnd.Format(time.RFC3339), "2026-09-24T11:00:00+08:00")
@@ -569,7 +554,6 @@ func TestGenshinVideoDescOfficialUpdate(t *testing.T) {
 	if plan == nil {
 		t.Fatal("plan is nil")
 	}
-	assertISO(t, "version", plan.Version, "7.2")
 	assertISO(t, "versionName", plan.VersionName, "坏灭肇始之时")
 	assertISO(t, "updateStart", plan.UpdateStart.Format(time.RFC3339), "2026-11-04T06:00:00+08:00")
 	assertISO(t, "updateConfidence", plan.UpdateConfidence, "official")
@@ -601,6 +585,76 @@ func TestBumpedVersionNameNotInherited(t *testing.T) {
 		"〓更新时间〓\n2026/09/23 06:00", published, game(games.Genshin))
 	assertISO(t, "current versionName", current.VersionName, "往冥府的安魂歌")
 	plan := PlanNext(game(games.Genshin), &current, utcMoment(t, "2026-10-20T16:00:00Z"), nil, nil, nil)
-	assertISO(t, "version", plan.Version, "7.2")
 	assertISO(t, "versionName", plan.VersionName, "")
+}
+
+func TestWuWaVersionJumpAndTongxunPreview(t *testing.T) {
+	if !games.IsPreviewTeaserTitle("《鸣潮》4.0版本前瞻通讯") {
+		t.Fatal("IsPreviewTeaserTitle rejected 前瞻通讯")
+	}
+	if !games.IsPreviewTeaserTitle("《鸣潮》前瞻直播预告") {
+		t.Fatal("IsPreviewTeaserTitle rejected 前瞻直播")
+	}
+	published := utcMoment(t, "2026-11-09T04:00:00Z")
+	current := ParseArticle(
+		"3.7版本内容说明",
+		"✦更新维护时间：2026年11月11日04:00 ~ 2026年11月11日11:00（UTC+8）",
+		published, game(games.WuWa))
+	opus := "前瞻通讯将于2026年12月11日19:00正式播出。\n" +
+		"本次通讯将在《鸣潮》官方直播间播出，欢迎漂泊者准时收看！\n" +
+		"直播预约：《鸣潮》4.0版本前瞻通讯"
+	plan := PlanNext(game(games.WuWa), &current, utcMoment(t, "2026-12-07T02:00:00Z"), nil,
+		[]Announcement{{Text: opus, Pubdate: utcMoment(t, "2026-12-06T04:00:00Z")}}, nil)
+	if plan == nil {
+		t.Fatal("plan is nil")
+	}
+	assertISO(t, "updateStart", plan.UpdateStart.Format(time.RFC3339), "2026-12-23T04:00:00+08:00")
+	assertISO(t, "previewStart", plan.PreviewStart.Format(time.RFC3339), "2026-12-11T19:00:00+08:00")
+	assertISO(t, "previewConfidence", plan.PreviewConfidence, "official")
+}
+
+func TestVersionlessUpdateAndPreview(t *testing.T) {
+	genshin := game(games.Genshin)
+	if !genshin.UpdateTitle.MatchString("「空月之歌」版本更新说明") {
+		t.Fatal("Genshin UpdateTitle should match versionless title")
+	}
+	current := ParseArticle(
+		"「空月之歌」版本更新说明",
+		"〓更新时间〓\n2026/09/23 06:00",
+		utcMoment(t, "2026-09-21T04:00:00Z"), genshin)
+	assertISO(t, "current version", current.Version, "")
+	assertISO(t, "current versionName", current.VersionName, "空月之歌")
+
+	plan := PlanNext(genshin, &current, utcMoment(t, "2026-10-20T16:00:00Z"), nil,
+		[]Announcement{{
+			Text:    "《原神》前瞻直播将于10月23日20:00开启！",
+			Pubdate: utcMoment(t, "2026-10-20T04:00:00Z"),
+		}}, nil)
+	assertISO(t, "versionName not inherited", plan.VersionName, "")
+	assertISO(t, "updateStart", plan.UpdateStart.Format(time.RFC3339), "2026-11-04T06:00:00+08:00")
+	assertISO(t, "previewStart", plan.PreviewStart.Format(time.RFC3339), "2026-10-23T20:00:00+08:00")
+	assertISO(t, "previewConfidence", plan.PreviewConfidence, "official")
+}
+
+func TestDelayedUpdateAcceptsPostUpdatePreview(t *testing.T) {
+	current := ParseArticle(
+		"3.7版本内容说明",
+		"✦更新维护时间：2026年9月30日04:00 ~ 2026年9月30日11:00（UTC+8）",
+		utcMoment(t, "2026-09-28T04:00:00Z"), game(games.WuWa))
+	delayed := Announcement{
+		Text:    "前瞻直播将于11月13日19:30正式播出。",
+		Pubdate: utcMoment(t, "2026-11-08T04:00:00Z"),
+	}
+
+	// Before expected 11-11 update: post-update preview 11-13 is accepted.
+	planBefore := PlanNext(game(games.WuWa), &current, utcMoment(t, "2026-11-09T04:00:00Z"), nil,
+		[]Announcement{delayed}, nil)
+	assertISO(t, "before previewStart", planBefore.PreviewStart.Format(time.RFC3339), "2026-11-13T19:30:00+08:00")
+	assertISO(t, "before previewConfidence", planBefore.PreviewConfidence, "official")
+
+	// After expected 11-11 update (rolled forward, no update notice yet): 11-13 still accepted.
+	planAfter := PlanNext(game(games.WuWa), &current, utcMoment(t, "2026-11-12T04:00:00Z"), nil,
+		[]Announcement{delayed}, nil)
+	assertISO(t, "after previewStart", planAfter.PreviewStart.Format(time.RFC3339), "2026-11-13T19:30:00+08:00")
+	assertISO(t, "after previewConfidence", planAfter.PreviewConfidence, "official")
 }

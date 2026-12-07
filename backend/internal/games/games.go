@@ -5,7 +5,6 @@
 package games
 
 import (
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -102,10 +101,14 @@ type Game struct {
 var teaserNoise = regexp.MustCompile(`回放|回顾|短片|PV|预告片|实录|角色|场景`)
 
 func IsPreviewTeaserTitle(title string) bool {
-	return (strings.Contains(title, "前瞻") || strings.Contains(title, "直播")) &&
-		(strings.Contains(title, "预告") || strings.Contains(title, "定档") ||
-			strings.Contains(title, "节目")) &&
-		!teaserNoise.MatchString(title)
+	if teaserNoise.MatchString(title) {
+		return false
+	}
+	return strings.Contains(title, "前瞻") ||
+		(strings.Contains(title, "直播") &&
+			(strings.Contains(title, "预告") || strings.Contains(title, "定档") ||
+				strings.Contains(title, "节目") || strings.Contains(title, "特别") ||
+				strings.Contains(title, "通讯")))
 }
 
 var All = []Game{
@@ -113,7 +116,7 @@ var All = []Game{
 		ID: Genshin, Name: "原神", Mid: "401742377", CycleDays: 42,
 		UpdateStart: "06:00", UpdateEnd: "11:00", PreviewStart: "19:30", PreviewEnd: "21:00",
 		PreviewMode:   PreviewPreviousFriday,
-		UpdateTitle:   regexp.MustCompile(`(\d+\.\d+)\s*版本更新说明`),
+		UpdateTitle:   regexp.MustCompile(`版本更新说明`),
 		ExcludeTitle:  regexp.MustCompile(`性能|设备|FAQ|补偿|优化|问题修复`),
 		SeriesKeyword: "前瞻", SearchKeyword: "原神 前瞻",
 		Vendor: "mihoyo", StaggerRank: 1, TeaserLeadDays: 4, LiveRoomID: "21987615",
@@ -123,7 +126,7 @@ var All = []Game{
 		ID: HSR, Name: "崩坏：星穹铁道", Mid: "1340190821", CycleDays: 42,
 		UpdateStart: "06:00", UpdateEnd: "11:00", PreviewStart: "19:30", PreviewEnd: "21:00",
 		PreviewMode: PreviewPreviousFriday, ExpectVersionEnd: true,
-		UpdateTitle:   regexp.MustCompile(`(\d+\.\d+)\s*版本[「『].*?[」』]\s*版本更新说明|(\d+\.\d+)\s*版本更新说明`),
+		UpdateTitle:   regexp.MustCompile(`版本(?:[「『].*?[」』]\s*)?(?:版本)?更新说明`),
 		ExcludeTitle:  regexp.MustCompile(`补偿|延长|优化|问题修复|FAQ`),
 		SeriesKeyword: "前瞻", SearchKeyword: "崩坏星穹铁道 前瞻",
 		Vendor: "mihoyo", StaggerRank: 2, TeaserLeadDays: 4, LiveRoomID: "27263119",
@@ -133,7 +136,7 @@ var All = []Game{
 		ID: ZZZ, Name: "绝区零", Mid: "1636034895", CycleDays: 42,
 		UpdateStart: "06:00", UpdateEnd: "11:00", PreviewStart: "19:30", PreviewEnd: "21:00",
 		PreviewMode: PreviewPreviousFriday, ExpectVersionEnd: true,
-		UpdateTitle:   regexp.MustCompile(`(\d+\.\d+)\s*版本[「『].*?[」』]\s*更新(?:公告|说明)|(\d+\.\d+)\s*版本更新(?:公告|说明)`),
+		UpdateTitle:   regexp.MustCompile(`版本(?:[「『].*?[」』]\s*)?更新(?:公告|说明)`),
 		ExcludeTitle:  regexp.MustCompile(`FAQ|性能|设备|优化|问题修复`),
 		SeriesKeyword: "前瞻", SearchKeyword: "绝区零 前瞻",
 		Vendor: "mihoyo", StaggerRank: 3, TeaserLeadDays: 4, LiveRoomID: "32805602",
@@ -145,7 +148,7 @@ var All = []Game{
 		UpdateStart: "06:00", UpdateEnd: "11:00", PreviewStart: "19:30", PreviewEnd: "21:00",
 		PreviewMode: PreviewSameDay, UpdateOnPublish: true, NoRegularPreview: true,
 		// HI3 titles put the version name first: 「时序照新」9.1版本更新公告.
-		UpdateTitle:  regexp.MustCompile(`(\d+\.\d+)\s*版本更新公告`),
+		UpdateTitle:  regexp.MustCompile(`版本更新公告`),
 		ExcludeTitle: regexp.MustCompile(`FAQ|补偿|优化|问题修复|国际服`),
 		// No per-version preview streams since Part 2 (the occasional big-event
 		// program still arrives as an official teaser announcement); the search
@@ -161,7 +164,7 @@ var All = []Game{
 		ID: Bugu, Name: "星布谷地", Mid: "3546622923377024", CycleDays: 42,
 		UpdateStart: "06:00", UpdateEnd: "11:00", PreviewStart: "19:00", PreviewEnd: "21:00",
 		PreviewMode:   PreviewSameDay,
-		UpdateTitle:   regexp.MustCompile(`(\d+\.\d+)\s*版本更新公告`),
+		UpdateTitle:   regexp.MustCompile(`版本更新公告`),
 		ExcludeTitle:  regexp.MustCompile(`FAQ|补偿|优化|问题修复|测试`),
 		SeriesKeyword: "前瞻", SearchKeyword: "星布谷地 前瞻",
 		Vendor: "mihoyo", StaggerRank: 5, TeaserLeadDays: 4,
@@ -171,7 +174,7 @@ var All = []Game{
 		ID: WuWa, Name: "鸣潮", Mid: "1955897084", CycleDays: 42,
 		UpdateStart: "04:00", UpdateEnd: "11:00", PreviewStart: "19:30", PreviewEnd: "21:00",
 		PreviewMode:   PreviewSameDay,
-		UpdateTitle:   regexp.MustCompile(`(\d+\.\d+)\s*版本(?:内容说明|更新维护预告)`),
+		UpdateTitle:   regexp.MustCompile(`版本(?:内容说明|更新维护预告)`),
 		ExcludeTitle:  regexp.MustCompile(`补偿|优化|问题修复|FAQ`),
 		SeriesKeyword: "前瞻", SearchKeyword: "鸣潮 前瞻",
 		Vendor: "kuro", StaggerRank: 1, TeaserLeadDays: 5, LiveRoomID: "27354807",
@@ -192,7 +195,7 @@ var All = []Game{
 		ID: NTE, Name: "异环", Mid: "3546636978489848", CycleDays: 42,
 		UpdateStart: "06:00", UpdateEnd: "11:00", PreviewStart: "19:30", PreviewEnd: "21:00",
 		PreviewMode:   PreviewSameDay,
-		UpdateTitle:   regexp.MustCompile(`(\d+\.\d+)\s*版本[「『].*?[」』]\s*更新公告`),
+		UpdateTitle:   regexp.MustCompile(`版本(?:[「『].*?[」』]\s*)?更新公告`),
 		ExcludeTitle:  regexp.MustCompile(`停服维护|补偿|优化|问题修复|FAQ`),
 		SeriesKeyword: "前瞻", SearchKeyword: "异环 前瞻",
 		Vendor: "nte", StaggerRank: 1, TeaserLeadDays: 5, LiveRoomID: "1890951177",
@@ -264,24 +267,4 @@ func (g Game) PreviewWindow() (start, end int) {
 func (g Game) PreviewWindowMinute() int {
 	s, _ := Minutes(g.PreviewStart)
 	return s
-}
-
-// BumpVersion maps "7.1" → "7.2"; empty stays empty (Endfield has no numeric version).
-func BumpVersion(version string) string {
-	if version == "" {
-		return ""
-	}
-	majorStr, minorStr, found := strings.Cut(strings.TrimSpace(version), ".")
-	if !found {
-		return ""
-	}
-	major, err := strconv.Atoi(majorStr)
-	if err != nil {
-		return ""
-	}
-	minor, err := strconv.Atoi(minorStr)
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%d.%d", major, minor+1)
 }

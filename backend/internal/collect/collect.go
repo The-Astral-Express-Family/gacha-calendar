@@ -976,9 +976,6 @@ func missingFields(game games.Game, facts *parse.ArticleFacts) []string {
 	if facts.UpdateStart.IsZero() {
 		missing = append(missing, "缺更新时间")
 	}
-	if facts.Version == "" && game.ID != games.Endfield {
-		missing = append(missing, "缺版本号")
-	}
 	// These two announce an explicit end date; a truncated summary must not
 	// silently downgrade to the arithmetic cadence.
 	if game.ExpectVersionEnd && facts.VersionEnd.IsZero() {
@@ -1326,11 +1323,16 @@ func (c *Collector) carryOfficialPreview(id games.GameID, plan *parse.Plan, now 
 	if prior.PreviewStart == nil || prior.PreviewEnd == nil {
 		return plan
 	}
-	// The carried time belongs to its version: once the plan rolls past that
-	// version (the update happened, the next notice arrived) the old stream
-	// is history and the fresh evidence takes over.
-	if plan != nil && plan.Version != prior.Version && plan.Version != "" && prior.Version != "" {
-		return plan
+	// The carried time belongs to its update cycle: once the plan rolls past
+	// that cycle (the update happened, the next notice arrived) the old stream
+	// is history and fresh evidence takes over.
+	if plan != nil && !plan.UpdateStart.IsZero() {
+		if prior.UpdateStart != nil && plan.UpdateStart.Sub(*prior.UpdateStart) > 20*day {
+			return plan
+		}
+		if lead, ok := parse.DayDiffPublic(*prior.PreviewStart, plan.UpdateStart); ok && lead > 14 {
+			return plan
+		}
 	}
 	// 官方公布的时间是事实：within the sticky-announcement window it survives
 	// even after the stream has happened — a rule-derived 19:30 must never
